@@ -1,0 +1,22 @@
+# Maven build output
+target/
+!.mvn/wrapper/maven-wrapper.jar
+
+# IntelliJ IDEA
+.idea/
+*.iml
+*.iws
+
+# VS Code
+.vscode/
+
+# Logs / temp files
+*.log
+*.class
+*.swp
+*.swo
+.DS_Store
+
+# OS files
+Thumbs.db
+recording.avi

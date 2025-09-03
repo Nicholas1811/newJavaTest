@@ -1,0 +1,53 @@
+package org.openjfx;
+
+import java.io.File;
+
+import org.opencv.core.Mat;
+import org.opencv.core.MatOfInt;
+import org.opencv.face.FaceRecognizer;
+import org.opencv.face.LBPHFaceRecognizer;
+import org.opencv.imgcodecs.Imgcodecs;
+
+public class OpenCVFaceRecognizer {
+    private FaceRecognizer faceRecognizer;
+
+    public OpenCVFaceRecognizer(String trainingDir) {
+        File root = new File(trainingDir);
+        
+  
+        File[] imageFiles = root.listFiles((dir, name) -> {
+            name = name.toLowerCase();
+            return name.endsWith(".jpg") || name.endsWith(".pgm") || name.endsWith(".png");
+        });
+
+        if (imageFiles == null || imageFiles.length == 0) {
+            throw new RuntimeException("⚠️ No training images found in: " + trainingDir);
+        }
+
+        Mat labels = new Mat(imageFiles.length, 1, org.opencv.core.CvType.CV_32SC1);
+        Mat[] images = new Mat[imageFiles.length];
+
+        int counter = 0;
+        for (File image : imageFiles) {
+            Mat img = Imgcodecs.imread(image.getAbsolutePath(), Imgcodecs.IMREAD_GRAYSCALE);
+            int label = Integer.parseInt(image.getName().split("\\-")[0]); // e.g. "1-darren.jpg"
+
+            images[counter] = img;
+            labels.put(counter, 0, label);
+            counter++;
+        }
+
+        // ✅ LBPH face recognizer from OpenCV contrib
+        faceRecognizer = LBPHFaceRecognizer.create();
+        faceRecognizer.train(java.util.Arrays.asList(images), new MatOfInt(labels));
+    }
+
+    public int predict(Mat face) {
+        int[] label = new int[1];
+        double[] confidence = new double[1];
+        faceRecognizer.predict(face, label, confidence);
+
+        System.out.println("Predicted Label: " + label[0] + ", Confidence: " + confidence[0]);
+        return label[0];
+    }
+}

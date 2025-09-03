@@ -1,0 +1,179 @@
+package org.openjfx;
+
+import java.awt.image.BufferedImage;
+import java.io.File;
+
+import org.opencv.core.Core;
+import org.opencv.core.Mat;
+import org.opencv.core.MatOfRect;
+import org.opencv.core.Point;
+import org.opencv.core.Rect;
+import org.opencv.core.Scalar;
+import org.opencv.imgproc.Imgproc;
+import org.opencv.objdetect.CascadeClassifier;
+import org.opencv.videoio.VideoCapture;
+import org.opencv.videoio.VideoWriter;
+import org.opencv.videoio.Videoio;
+
+import javafx.application.Platform;
+import javafx.embed.swing.SwingFXUtils;
+import javafx.fxml.FXML;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
+
+/**
+ * JavaFX Controller:
+ * - Opens webcam
+ * - Detects Darren's face
+ * - Labels as "Darren" or "Unknown"
+ * - Records the session to recording.avi
+ */
+public class PrimaryController {
+
+    // Load native OpenCV library
+    static { System.loadLibrary(Core.NATIVE_LIBRARY_NAME); }
+
+    @FXML private ImageView cameraFrame;
+
+    private volatile boolean cameraActive = false;
+    private OpenCVFaceRecognizer recognizer;
+    private VideoWriter videoWriter;
+
+    // Haar Cascade face detector
+    private final CascadeClassifier faceCascade =
+        new CascadeClassifier("src/main/resources/haarcascades/haarcascade_frontalface_alt.xml");
+
+    /**
+     * Called when FXML loads.
+     * Loads training images from /training directory.
+     */
+    @FXML
+    private void initialize() {
+        try {
+        // ✅ Locate training folder in resources
+        var resource = getClass().getResource("/training");
+        if (resource == null) {
+            throw new RuntimeException("Training folder not found in resources!");
+        }
+
+        // Convert resource → File system path
+        String trainingDir = new File(resource.toURI()).getAbsolutePath();
+        System.out.println("📂 Training dir: " + trainingDir);
+
+        // Initialize recognizer with training images
+        recognizer = new OpenCVFaceRecognizer(trainingDir);
+        System.out.println("✅ Recognizer initialized with: " + trainingDir);
+
+    } catch (Exception e) {
+        System.err.println("⚠️ No training data found. Recognition disabled.");
+        e.printStackTrace();
+        recognizer = null;
+    }
+    }
+
+    /**
+     * FXML button handler -> starts camera.
+     */
+    @FXML
+    private void scanFace() {
+        System.out.println("hi");
+    }
+
+    /**
+     * Opens webcam, detects faces, labels "Darren"/"Unknown",
+     * and records to AVI.
+     */
+    @FXML
+    private void startCamera() {
+        System.out.println("📷 Camera Started");
+
+        if (!cameraActive) {
+            cameraActive = true;
+
+            Thread camThread = new Thread(() -> {
+                VideoCapture camera = new VideoCapture(0);
+                Mat frame = new Mat();
+
+                if (camera.isOpened()) {
+                    // --- Setup video writer ---
+                    int frameWidth = (int) camera.get(Videoio.CAP_PROP_FRAME_WIDTH);
+                    int frameHeight = (int) camera.get(Videoio.CAP_PROP_FRAME_HEIGHT);
+                    videoWriter = new VideoWriter(
+                        "recording.avi", 
+                        VideoWriter.fourcc('M','J','P','G'), 
+                        30, 
+                        new org.opencv.core.Size(frameWidth, frameHeight),
+                        true
+                    );
+
+                    if (!videoWriter.isOpened()) {
+                        System.err.println("❌ Could not open VideoWriter!");
+                    }
+
+                    // --- Capture loop ---
+                    while (cameraActive) {
+                        camera.read(frame);
+
+                        if (!frame.empty()) {
+                            Mat gray = new Mat();
+                            Imgproc.cvtColor(frame, gray, Imgproc.COLOR_BGR2GRAY);
+
+                            MatOfRect faces = new MatOfRect();
+                            faceCascade.detectMultiScale(gray, faces);
+
+                            for (Rect rect : faces.toArray()) {
+                                // Draw rectangle around face
+                                Imgproc.rectangle(frame, rect, new Scalar(0, 255, 0), 2);
+
+                                // Default label
+                                String name = "Unknown";
+
+                                // Try to recognize Darren
+                                if (recognizer != null) {
+                                    Mat face = new Mat(gray, rect);
+                                    int predicted = recognizer.predict(face);
+                                    if (predicted == 1) { // Darren’s ID is 1
+                                        name = "Darren";
+                                    }
+                                    System.out.println("Predicted: " + predicted + " → " + name);
+                                }
+
+                                // Draw label above face
+                                Imgproc.putText(frame, name,
+                                        new Point(rect.x, rect.y - 10),
+                                        Imgproc.FONT_HERSHEY_SIMPLEX,
+                                        0.9, new Scalar(0, 255, 0), 2);
+                            }
+
+                            // Write to recording
+                            if (videoWriter != null && videoWriter.isOpened()) {
+                                videoWriter.write(frame);
+                            }
+
+                            // Update JavaFX UI
+                            Image fxImage = matToImage(frame);
+                            Platform.runLater(() -> cameraFrame.setImage(fxImage));
+                        }
+                    }
+                } else {
+                    System.err.println("❌ Camera not found!");
+                }
+
+                camera.release();
+                if (videoWriter != null) videoWriter.release();
+            });
+
+            camThread.setDaemon(true);
+            camThread.start();
+        }
+    }
+
+    /**
+     * Convert OpenCV Mat -> JavaFX Image
+     */
+    private Image matToImage(Mat mat) {
+        BufferedImage bImg =
+            (BufferedImage)org.opencv.highgui.HighGui.toBufferedImage(mat);
+        return SwingFXUtils.toFXImage(bImg, null);
+    }
+}
